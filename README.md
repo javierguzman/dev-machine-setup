@@ -350,7 +350,8 @@ The playbook installs all required tools and writes config files automatically. 
 - Installs `gnupg` + `pinentry-mac` (macOS) / `gnupg`, `scdaemon`, `pcscd` (Linux)
 - Installs `yubico-piv-tool`, `ykman`, and `ykcs11` (Linux)
 - Writes `~/.gnupg/gpg-agent.conf`, `gpg.conf`, `dirmngr.conf`
-- Writes `~/.ssh/config` with the correct PKCS#11 library path
+- Deploys the vault-encrypted `~/.ssh/config` (`personal` profile). The config sets the PKCS#11 library path per OS with `Match` blocks (OpenSSH 10.x does not expand `~` in `PKCS11Provider`)
+- Removes the old `~/.ssh/pkcs11-provider` symlink
 - Configures git to sign commits with GPG
 - On Linux: enables and starts `pcscd` service
 
@@ -391,26 +392,37 @@ echo "test" | gpg --clearsign
 ```
 Your YubiKey should blink and ask for your PIN.
 
-#### 5. Verify SSH key is available
-```bash
-ssh-add -L
-```
-You should see your public key prefixed with `cardno:`.
+#### 5. Restore the SSH key files
 
-#### 6. Test SSH connection to GitHub
+The SSH keys can live on two YubiKeys: a main one and a backup one. Each host in `~/.ssh/config` then lists two `IdentityFile` lines: the main key first, the backup key second. SSH tries both, so either YubiKey works.
+
+**FIDO2 resident keys.** The private keys stay on the YubiKey. The files in `~/.ssh` only point to them. Do this once per YubiKey:
+```bash
+cd ~/.ssh
+ssh-keygen -K   # asks for the FIDO2 PIN, writes id_ed25519_sk_rk_<application> files
+```
+Then rename each file pair to the name that `~/.ssh/config` expects.
+
+**PIV keys.** SSH reads the key directly from the YubiKey through `PKCS11Provider` and asks for the PIV PIN at each login. The agent does not hold it. `IdentityFile` must point to the public key, so that SSH knows which key to offer. Do this once per YubiKey (use the Linux library path on Linux):
+```bash
+ssh-keygen -D /opt/homebrew/lib/libykcs11.dylib | head -1 > ~/.ssh/<name>.pub
+```
+`ssh-keygen -D` prints two keys. The first line is slot 9A (authentication). The second line is the attestation key: do not use it for SSH.
+
+#### 6. Test SSH
 ```bash
 ssh -T git@github.com
 ```
-Expected output: `Hi javierguzman! You've successfully authenticated...`
+With the backup YubiKey, SSH first prints `signing failed ... device not found` (or `agent refused operation`) for the main key, then succeeds with the backup key. That is normal.
+
+#### Add a new host
+
+Add the public key of **both** YubiKeys to the server or service, and list both files as `IdentityFile` lines in `~/.ssh/config`. With `IdentitiesOnly yes`, SSH offers only the keys in those lines.
 
 ### Linux-specific notes
 
-- The PKCS#11 library path is `/usr/lib/x86_64-linux-gnu/libykcs11.so` (`aarch64-linux-gnu` on ARM)
-- If `ssh-add -L` shows nothing, start the agent manually:
-  ```bash
-  ssh-agent -s -P '/usr/lib/x86_64-linux-gnu/libykcs11.so'
-  ssh-add -s /usr/lib/x86_64-linux-gnu/libykcs11.so
-  ```
+- The PKCS#11 library path is `/usr/lib/x86_64-linux-gnu/libykcs11.so` (`aarch64-linux-gnu` on ARM). The `Match` blocks in `~/.ssh/config` select it automatically
+- Use the distribution's `ssh` and `ssh-keygen`: they already support FIDO2
 - If GPG can't see the card, restart pcscd:
   ```bash
   sudo systemctl restart pcscd
@@ -420,7 +432,8 @@ Expected output: `Hi javierguzman! You've successfully authenticated...`
 ### macOS-specific notes
 
 - `pinentry-mac` shows a native macOS dialog for the PIN. The playbook sets it in `gpg-agent.conf`
-- The SSH agent is configured in `~/.zshrc` and loads automatically on shell start via `libykcs11.dylib`
+- `~/.zshrc` (dotfiles) starts the Homebrew `ssh-agent` and loads the FIDO2 resident keys with `ssh-add -K`. It does not load the PIV key: SSH reads PIV keys directly through `PKCS11Provider`
+- Use the Homebrew `ssh` (`/opt/homebrew/bin/ssh`): the macOS `ssh` has no FIDO2 support
 - If the card is not detected after re-inserting the YubiKey:
   ```bash
   gpg-connect-agent reloadagent /bye

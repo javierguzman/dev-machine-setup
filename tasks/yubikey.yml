@@ -75,12 +75,13 @@
     state: directory
     mode: "0700"
 
-- name: Link the PKCS#11 provider library
+# OpenSSH 10.x does not expand ~, %d or ${HOME} in PKCS11Provider, so the old
+# ~/.ssh/pkcs11-provider symlink no longer works. files/ssh_config now sets the
+# absolute library path per OS with Match blocks. Remove the old symlink.
+- name: Remove the old PKCS#11 provider symlink
   ansible.builtin.file:
-    src: "{{ (brew_prefix ~ '/lib/libykcs11.dylib') if is_macos else (linux_lib_dir ~ '/libykcs11.so') }}"
-    dest: "{{ ansible_facts['user_dir'] }}/.ssh/pkcs11-provider"
-    state: link
-    force: true
+    path: "{{ ansible_facts['user_dir'] }}/.ssh/pkcs11-provider"
+    state: absent
 
 - name: Deploy SSH config (vault-encrypted)
   when: ssh_config_deploy | bool
@@ -106,4 +107,5 @@
       - "2. gpg --recv-keys {{ git_signing_key }}  (or gpg --import your-public-key.asc)"
       - "3. gpg --edit-key {{ git_signing_key }} -> trust -> 5 -> quit"
       - "4. gpg --card-status"
-      - "5. ssh-add -L"
+      - "5. ssh-keygen -K  (restore FIDO2 key handles, then rename them, see README)"
+      - "6. ssh-keygen -D <libykcs11 path>  (write the PIV public key files, see README)"
