@@ -366,9 +366,9 @@ gpg --card-status
 You should see your card info and key stubs. If not, check that `pcscd` is running (Linux: `sudo systemctl start pcscd`).
 
 #### 2. Import your public GPG key
-Fetch from the keyserver:
+GitHub publishes the GPG public keys of each account. Fetch yours from there (replace `<github-user>`):
 ```bash
-gpg --recv-keys 34D3A6FB8181BEA7
+curl -s https://github.com/<github-user>.gpg | gpg --import
 ```
 Or import from a file if you have a backup:
 ```bash

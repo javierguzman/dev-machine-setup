@@ -104,7 +104,7 @@
     msg:
       - "YubiKey manual steps (see README):"
       - "1. Insert the YubiKey"
-      - "2. gpg --recv-keys {{ git_signing_key }}  (or gpg --import your-public-key.asc)"
+      - "2. curl -s https://github.com/<github-user>.gpg | gpg --import  (or gpg --import your-public-key.asc)"
       - "3. gpg --edit-key {{ git_signing_key }} -> trust -> 5 -> quit"
       - "4. gpg --card-status"
       - "5. ssh-keygen -K  (restore FIDO2 key handles, then rename them, see README)"
